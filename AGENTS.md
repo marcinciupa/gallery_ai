@@ -115,7 +115,7 @@ Realny skeuomorfizm (tekstura, haptyka, tilt) tylko natywnie (Expo Go / dev buil
    podejmować samodzielnie i je krótko uzasadniać.
 
 ## Izolacja
-`rec_ai` (siostrzany projekt w `~/projects/rec_ai`, apka w `mobile/`) traktować **domyślnie tylko do
+`rec_ai` (siostrzany projekt w `~/projects/applus/apps/rec_ai`, apka w `mobile/`) traktować **domyślnie tylko do
 odczytu** jako wzorzec — kodu (ekrany, komponenty, logika) nie modyfikować z tego projektu. Portować
 pliki przez kopię, nie referencje.
 

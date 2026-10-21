@@ -143,6 +143,13 @@ Realny skeuomorfizm (tekstura, haptyka, tilt) tylko natywnie (Expo Go / dev buil
   `RATE_PER_MIN`=12/min, globalnie `MAX_CONCURRENT`=6 → 429) + wspólny budżet 80 s dla wieloprzebiegowego FILL.
   Kontrakt z apką bez zmian, więc `railway up` można zrobić niezależnie od wydania apki. deAPI (sprawdzone
   2026-10-05) nadal NIE ma maskowanego inpaintingu — kompozycja z maską po stronie proxy zostaje.
+- **2026-10-21 — MAGIC ERASE na `gpt-image-2` (quality `low`) z zapasowym Fluxem** (tylko backend, kontrakt
+  z apką bez zmian). Porównanie 5 modeli na 3 zdjęciach: Flux Klein zostawiał rozmytą plamę i dorysowywał
+  obiekty w tle, GPT Image 2 czysto (~0.013 $ vs 0.0066 $, 22–38 s vs 11–15 s), Qwen Edit ~120 s, Nano Banana
+  0.05 $ + szew. GPT dostaje zaznaczenie jako półprzezroczystą MAGENTĘ na wycinku (`markMaskedArea`); Flux NIE
+  rozumie tego trybu (przefarbowuje obiekt), więc zapasowo idzie po staremu na wymazanym wycinku. Zmienne
+  `DEAPI_ERASE_MODEL`/`DEAPI_ERASE_QUALITY`. GPT Image ma w deAPI status `test_model` — stąd zapas.
+  Pusty balans deAPI (422 `insufficient_balance`) idzie teraz do apki jako 503, nie „unsupported dimensions".
 - **Jak przetestować AAB bez telefonu**: `bundletool build-apks --mode=universal` → `adb install`; emulator
   `Pixel_7_API_34` jest w SDK. Uwaga: AVD bywa na granicy miejsca — `INSTALL_FAILED_INSUFFICIENT_STORAGE`
   leczy `pm trim-caches`.
@@ -192,7 +199,7 @@ Realny skeuomorfizm (tekstura, haptyka, tilt) tylko natywnie (Expo Go / dev buil
    podejmować samodzielnie i je krótko uzasadniać.
 
 ## Izolacja
-`rec_ai` (siostrzany projekt w `~/projects/rec_ai`, apka w `mobile/`) traktować **domyślnie tylko do
+`rec_ai` (siostrzany projekt w `~/projects/applus/apps/rec_ai`, apka w `mobile/`) traktować **domyślnie tylko do
 odczytu** jako wzorzec — kodu (ekrany, komponenty, logika) nie modyfikować z tego projektu. Portować
 pliki przez kopię, nie referencje.
 

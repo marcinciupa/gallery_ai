@@ -16,7 +16,7 @@ czasu wyniku, więc kontrakt HTTP apki się nie zmienia (bez przebudowy AAB przy
 
 | Metoda | Ścieżka | Body | Odpowiedź |
 |---|---|---|---|
-| `GET`  | `/health` | — | `{ ok, editModel, bgModel, steps, webhooks }` |
+| `GET`  | `/health` | — | `{ ok, editModel, eraseModel, bgModel, upscaleModel, steps, webhooks, masking }` |
 | `POST` | `/api/v1/image-edits` | multipart `image`, `prompt` (**EN**) | `{ uri }` |
 | `POST` | `/api/v1/image-fills` | multipart `image` | `{ uri }` |
 | `POST` | `/api/v1/remove-background` | multipart `image` | `{ uri }` (dedykowany model, np. Ben2) |
@@ -56,6 +56,8 @@ curl -X POST http://localhost:8787/api/v1/remove-background \
 | `DEAPI_V2_BASE_URL` | `https://api.deapi.ai` | baza REST v2 (raczej nie zmieniać) |
 | `DEAPI_MODEL` | `Flux_2_Klein_4B_BF16` | model edycji img2img (alt.: `QwenImageEdit_Plus_NF4`) |
 | `DEAPI_STEPS` | `4` | kroki edycji (Flux.2 Klein = distilled) |
+| `DEAPI_ERASE_MODEL` | `gpt-image-2` | MAGIC ERASE z maską; przy błędzie/braku czasu zapasowo `DEAPI_MODEL` (= `DEAPI_MODEL` → sam Flux) |
+| `DEAPI_ERASE_QUALITY` | `low` | jakość gpt-image (`low` ≈ 0.013 $/edycję, `medium` ≈ 0.054 $) |
 | `DEAPI_BG_MODEL` | `Ben2` | dedykowany model usuwania tła (alt.: `RMBG-1.4`) |
 | `DEAPI_UPSCALE_MODEL` | `RealESRGAN_x4` | dedykowany model upscalu (x4) |
 | `DEAPI_WEBHOOK_SECRET` | — | sekret HMAC do weryfikacji webhooków (min. 32 zn.). Bez niego → polling. |

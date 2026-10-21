@@ -10,7 +10,7 @@
  */
 import sharp from 'sharp';
 import { parseMaskPaths, rasterizeMask, maskBBox, maskComponents, expandRoi, coversWholeImage, DEFAULT_ROI, type MaskPaths } from './mask.js';
-import { softenMask, compositeThroughMask, maskFromAlpha, readImage as readImageFacts, fillHolesNearest, blankMaskedArea } from './compose.js';
+import { softenMask, compositeThroughMask, maskFromAlpha, readImage as readImageFacts, fillHolesNearest, blankMaskedArea, markMaskedArea, upscaleForModel } from './compose.js';
 
 let failed = 0;
 function check(name: string, cond: boolean, detail = ''): void {
@@ -247,6 +247,26 @@ check('wycinek dla modelu jest nieprzezroczysty', !(await readImageFacts(blanked
 let blankMismatch = false;
 try { await blankMaskedArea(photo2, Buffer.alloc(10), W2, H2, 3); } catch { blankMismatch = true; }
 check('maska w złym rozmiarze → błąd, nie ciche wysłanie kadru bez zmian', blankMismatch);
+
+// ── zaznaczenie magentą pod modele gpt-image (MAGIC ERASE) — obiekt ma zostać WIDOCZNY ────────────
+console.log('markMaskedArea');
+const markedRaw = await sharp(await markMaskedArea(photo2, objMask, W2, H2)).toColorspace('srgb').removeAlpha().raw().toBuffer();
+const mAt = (x: number, y: number) => [markedRaw[(y * W2 + x) * 3] ?? 0, markedRaw[(y * W2 + x) * 3 + 1] ?? 0, markedRaw[(y * W2 + x) * 3 + 2] ?? 0];
+const [mr, mg, mb] = mAt(60, 45);
+check('zaznaczenie jest magentowe', (mb ?? 0) > 120 && (mg ?? 0) < 40, `${mr},${mg},${mb}`);
+// czerwony obiekt (R=220) pod nakładką daje R≈239; gdyby nakładka go zakryła (jak tło R=40) — R≈158
+check('obiekt prześwituje spod nakładki', (mr ?? 0) > 200, `R=${mr}`);
+check('poza zaznaczeniem bez zmian', mAt(10, 10)[0] === 40 && mAt(10, 10)[1] === 160);
+
+console.log('upscaleForModel');
+const wide = await sharp({ create: { width: 700, height: 280, channels: 3, background: '#888' } }).png().toBuffer();
+const wideRoi = { left: 0, top: 0, width: 700, height: 280 };
+const upFlux = await readImageFacts(await upscaleForModel(wide, wideRoi, 768));
+check('bez minSide: dłuższy bok do 768', upFlux.width === 768, `${upFlux.width}×${upFlux.height}`);
+const upGpt = await readImageFacts(await upscaleForModel(wide, wideRoi, 768, 512));
+check('minSide 512: krótszy bok ≥ 512 (inaczej 422 w gpt-image)', upGpt.height >= 512 && upGpt.width <= 2048, `${upGpt.width}×${upGpt.height}`);
+const big = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#888' } }).png().toBuffer();
+check('duży wycinek bez zmian', (await upscaleForModel(big, { left: 0, top: 0, width: 1200, height: 900 }, 768, 512)) === big);
 
 // ── spójne obszary maski (GENERATIVE FILL wypełnia każdy róg osobno) ─────────────────────────────
 console.log('maskComponents');

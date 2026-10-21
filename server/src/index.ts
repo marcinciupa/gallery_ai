@@ -41,7 +41,7 @@ import sharp from 'sharp';
 import { parseMaskPaths, rasterizeMask, maskBBox, maskComponents, expandRoi, coversWholeImage, type Roi, type MaskPaths } from './mask.js';
 import { BadRequest, ProxyError } from './errors.js';
 import {
-  readImage, maskFromAlpha, softenMask, cropRegion, blankMaskedArea, cropMask,
+  readImage, maskFromAlpha, softenMask, cropRegion, blankMaskedArea, markMaskedArea, cropMask,
   upscaleForModel, compositeThroughMask, passthroughJpeg,
   type Composed, type ImageFacts,
 } from './compose.js';
@@ -53,6 +53,8 @@ const {
   DEAPI_STEPS = '4', //                    Flux.2 Klein = distilled, 4 kroki wystarczą
   DEAPI_BG_MODEL = 'Ben2', //              dedykowany model usuwania tła (alternatywa: RMBG-1.4)
   DEAPI_UPSCALE_MODEL = 'RealESRGAN_x4', // dedykowany model upscalu (x4)
+  DEAPI_ERASE_MODEL = 'gpt-image-2', //    MAGIC ERASE z maską (Flux = zapasowy). = DEAPI_MODEL → sam Flux
+  DEAPI_ERASE_QUALITY = 'low', //          poziom jakości modeli gpt-image (low/medium/high/auto)
   DEAPI_WEBHOOK_SECRET, //                 sekret HMAC do weryfikacji callbacków deAPI (min. 32 znaki)
   PUBLIC_URL, //                           publiczny URL proxy (do webhook_url). Domyślnie z RAILWAY_PUBLIC_DOMAIN
   RAILWAY_PUBLIC_DOMAIN,
@@ -207,7 +209,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.get('/health', (_req, res) =>
-  res.json({ ok: true, editModel: DEAPI_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true }));
+  res.json({ ok: true, editModel: DEAPI_MODEL, eraseModel: DEAPI_ERASE_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true }));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // deAPI v2 — submit + oczekiwanie na wynik (webhook lub polling)
@@ -292,6 +294,25 @@ function runEdit(image: Buffer, prompt: string, deadline?: number): Promise<stri
   return runJob('edits', image, { prompt, model: DEAPI_MODEL, steps: String(EDIT_STEPS), seed }, deadline);
 }
 
+/** Model edycji dla [[maskedEdit]]: jak go wołać + dolny limit krótszego boku wejścia (inaczej 422). */
+type EditRunner = { run: (image: Buffer, prompt: string, deadline?: number) => Promise<string>; minSide: number };
+const FLUX_EDIT: EditRunner = { run: runEdit, minSide: 0 };
+
+/**
+ * Model MAGIC ERASE. Porównanie 2026-10-21 (3 zdjęcia, ta sama maska): Flux Klein zostawiał rozmytą plamę
+ * i dorysowywał obiekty w tle; GPT Image 2 (low) dawał czysty, spójny wynik za ~0.013 $ zamiast 0.0066 $,
+ * ale w 22–38 s zamiast 11–15 s. Qwen Edit ~120 s (za wolny), Nano Banana 2.1 ~0.05 $ i widoczny szew.
+ * Modele gpt-image nie mają `steps` (deAPI je pomija), za to mają `quality` i krótszy bok wejścia ≥ 512.
+ */
+const ERASE_EDIT: EditRunner = {
+  run: (image, prompt, deadline) => {
+    const seed = String(Math.floor(Math.random() * 1_000_000_000));
+    return runJob('edits', image, { prompt, model: DEAPI_ERASE_MODEL, quality: DEAPI_ERASE_QUALITY, seed }, deadline);
+  },
+  minSide: 512,
+};
+const ERASE_PRIMARY = DEAPI_ERASE_MODEL !== DEAPI_MODEL;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // KOMPOZYCJA Z MASKĄ — lokalizuje edycję do zaznaczonego obszaru (patrz nagłówek pliku)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -335,6 +356,7 @@ async function maskedEdit(
   image: Buffer, facts: ImageFacts, mask: Buffer, prompt: string, sigma: number,
   prepare?: (crop: Buffer, roi: Roi) => Promise<Buffer>, // np. zalepienie dziur przed wysyłką (FILL)
   until?: number, // twardy koniec całego przebiegu (generacja + pobranie) — dla żądań wieloprzebiegowych
+  edit: EditRunner = FLUX_EDIT,
 ): Promise<Composed> {
   const bbox = maskBBox(mask, facts.width, facts.height);
   if (!bbox) throw new BadRequest('empty selection — nothing to edit');
@@ -347,7 +369,7 @@ async function maskedEdit(
   const crop = await cropRegion(image, roi);
   const ready = prepare ? await prepare(crop, roi) : crop;
   const jobDeadline = until ? Math.min(Date.now() + OVERALL_TIMEOUT_MS, until - DOWNLOAD_RESERVE_MS) : undefined;
-  const edited = await downloadResult(await runEdit(await upscaleForModel(ready, roi, MODEL_TARGET_SIDE), prompt, jobDeadline), until);
+  const edited = await downloadResult(await edit.run(await upscaleForModel(ready, roi, MODEL_TARGET_SIDE, edit.minSide), prompt, jobDeadline), until);
   return compositeThroughMask(image, edited, soft, facts, roi);
 }
 
@@ -378,6 +400,35 @@ async function maskedEditFromPaths(image: Buffer, paths: NonNullable<ReturnType<
   const sigma = paintedFeather(bbox);
   return maskedEdit(image, facts, mask, prompt, sigma, blankPrepare(mask, facts, sigma));
 }
+
+/**
+ * MAGIC ERASE z maską: najpierw [[ERASE_EDIT]] (zaznaczenie nałożone na wycinek, obiekt widoczny), a gdy
+ * padnie albo nie zdąży — Flux na wymazanym wycinku, czyli dawna ścieżka. Model zapasowy dostaje własne
+ * [[MIN_PASS_MS]] z budżetu żądania, więc całość mieści się w 90 s apki nawet przy powolnym pierwszym.
+ * GPT Image w deAPI ma status „test_model" (zewnętrzny dostawca) — dlatego zapas jest obowiązkowy.
+ */
+async function maskedEraseFromPaths(image: Buffer, paths: MaskPaths): Promise<Composed> {
+  const facts = await readImage(image);
+  const mask = rasterizeMask(paths, facts.width, facts.height);
+  const bbox = maskBBox(mask, facts.width, facts.height);
+  if (!bbox) throw new BadRequest('empty selection — nothing to edit');
+  const sigma = paintedFeather(bbox);
+  const until = Date.now() + REQUEST_BUDGET_MS;
+  if (ERASE_PRIMARY) {
+    try {
+      return await maskedEdit(image, facts, mask, ERASE_MARKED_PROMPT, sigma, markPrepare(mask, facts), until - MIN_PASS_MS, ERASE_EDIT);
+    } catch (e) {
+      if (e instanceof BadRequest || e instanceof ProxyError) throw e; // wina żądania/proxy — Flux nic tu nie zmieni
+      console.warn(`[image-erase] ${DEAPI_ERASE_MODEL} nieudany — zapasowo ${DEAPI_MODEL}:`, (e as Error).message);
+    }
+  }
+  return maskedEdit(image, facts, mask, ERASE_PROMPT, sigma, blankPrepare(mask, facts, sigma), until);
+}
+
+/** `prepare` dla [[ERASE_EDIT]]: zaznacz obszar magentą, obiekt zostaje widoczny ([[markMaskedArea]]). */
+const markPrepare = (mask: Buffer, size: { width: number; height: number }) =>
+  async (crop: Buffer, roi: Roi): Promise<Buffer> =>
+    markMaskedArea(crop, await cropMask(mask, size, roi), roi.width, roi.height);
 
 /** `prepare` dla [[maskedEdit]]: wymaż zaznaczenie z wycinka, zanim pójdzie do modelu ([[blankMaskedArea]]). */
 const blankPrepare = (mask: Buffer, size: { width: number; height: number }, sigma: number) =>
@@ -413,6 +464,11 @@ function sendUpstreamError(res: express.Response, e: unknown, where: string) {
   // proporcje panoramy). Błąd NIEPRZEJŚCIOWY — ponawianie nic nie da. Nie maskujemy go jako 502 „upstream
   // failed" (co sugeruje przejściowy problem serwera); przekazujemy 422 z komunikatem, który apka pokaże
   // użytkownikowi (EditorScreen renderuje `ERROR: <message>`), żeby wiedział, że to kwestia samego zdjęcia.
+  // …ALE deAPI zwraca 422 także przy pustym koncie (`insufficient_balance`). Wtedy „spróbuj inne zdjęcie"
+  // byłoby kłamstwem — każde zdjęcie padnie tak samo. Złapane testem 2026-10-21.
+  if (/insufficient_balance|not enough balance/i.test(err?.message ?? '')) {
+    return res.status(503).json({ error: 'AI is temporarily unavailable — try again later' });
+  }
   if (status === 422) {
     return res.status(422).json({ error: 'AI could not process this photo (unsupported dimensions) — try a different one' });
   }
@@ -543,12 +599,18 @@ const ERASE_PROMPT =
   'continues the surrounding background with matching detail, texture, colour, lighting and perspective. ' +
   'Do not add any new object. Keep the rest of the crop unchanged.';
 
+// Wersja dla [[ERASE_EDIT]]: obiekt NIE jest wymazany, tylko przykryty półprzezroczystą magentą.
+const ERASE_MARKED_PROMPT =
+  'Remove the object covered by the translucent magenta overlay, together with its shadow, and remove the magenta ' +
+  'overlay itself. Reconstruct the background behind it so it seamlessly continues the surroundings with matching ' +
+  'detail, texture, lighting and perspective. Do not add any new object. Keep everything else unchanged.';
+
 app.post('/api/v1/image-erase', upload.single('image'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'missing "image" file' });
   try {
     const paths = readMask(req.body?.mask_paths);
     if (!paths) return res.json({ uri: await runEdit(req.file.buffer, ERASE_PROMPT) });
-    res.json(imageBody(await maskedEditFromPaths(req.file.buffer, paths, ERASE_PROMPT)));
+    res.json(imageBody(await maskedEraseFromPaths(req.file.buffer, paths)));
   } catch (e) {
     sendUpstreamError(res, e, 'image-erase');
   }
@@ -577,7 +639,7 @@ app.use((err: unknown, _req: express.Request, res: express.Response, _next: expr
 });
 
 const server = app.listen(Number(PORT), () => {
-  console.log(`gallery-ai-proxy → :${PORT}  (deAPI v2 ${V2_BASE}, edit ${DEAPI_MODEL}, bg ${DEAPI_BG_MODEL}, webhooks ${WEBHOOKS_ON ? 'ON' : 'OFF (polling)'})`);
+  console.log(`gallery-ai-proxy → :${PORT}  (deAPI v2 ${V2_BASE}, edit ${DEAPI_MODEL}, erase ${DEAPI_ERASE_MODEL}, bg ${DEAPI_BG_MODEL}, webhooks ${WEBHOOKS_ON ? 'ON' : 'OFF (polling)'})`);
   if (!APP_KEY) console.warn('UWAGA: APP_KEY pusty — endpointy /api/* są otwarte. OK na DEV, ustaw przed deployem.');
   if (!WEBHOOKS_ON) console.warn('INFO: webhooks OFF (brak PUBLIC_URL/RAILWAY_PUBLIC_DOMAIN lub DEAPI_WEBHOOK_SECRET) — używam pollingu.');
 });

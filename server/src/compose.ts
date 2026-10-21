@@ -204,13 +204,34 @@ async function prefillFromRgba(rgba: Buffer, width: number, height: number, sigm
 }
 
 /**
+ * ZAZNACZA obszar na wycinku półprzezroczystą magentą — obiekt zostaje WIDOCZNY pod spodem.
+ *
+ * Alternatywa dla [[blankMaskedArea]] pod modele, które rozumieją polecenie „usuń to, co zaznaczone"
+ * (GPT Image, Nano Banana): widzą wtedy, CO usunąć (razem z cieniem), a nie tylko rozmytą smugę.
+ * ⚠️ NIE dla Flux Klein — test 2026-10-21 (3 zdjęcia): obiekt zostawał, tylko przefarbowany na magentę.
+ */
+export async function markMaskedArea(crop: Buffer, maskRoi: Buffer, width: number, height: number): Promise<Buffer> {
+  const rgb = await sharp(crop).toColorspace('srgb').removeAlpha().raw().toBuffer();
+  if (rgb.length !== width * height * 3) throw new ProxyError('mark: wycinek nie jest RGB w oczekiwanym rozmiarze');
+  if (maskRoi.length !== width * height) throw new ProxyError('mark: maska nie pasuje do wycinka');
+  for (let i = 0; i < width * height; i++) {
+    if ((maskRoi[i] ?? 0) < 128) continue;
+    rgb[i * 3] = Math.round((rgb[i * 3] ?? 0) * 0.45 + 255 * 0.55);
+    rgb[i * 3 + 1] = Math.round((rgb[i * 3 + 1] ?? 0) * 0.45);
+    rgb[i * 3 + 2] = Math.round((rgb[i * 3 + 2] ?? 0) * 0.45 + 255 * 0.55);
+  }
+  return sharp(rgb, { raw: { width, height, channels: 3 } }).png().toBuffer();
+}
+
+/**
  * Skaluje wycinek do `target` na dłuższym boku, jeśli jest mniejszy — modele generują wyraźnie lepiej
  * przy większym wejściu, a wynik i tak wracamy do rozmiaru wycinka przy kompozycji.
+ * `minSide` = dolny limit KRÓTSZEGO boku modelu (np. GPT Image 2: 512) — wąski wycinek dostaje 422 bez tego.
  */
-export async function upscaleForModel(buf: Buffer, roi: Roi, target: number): Promise<Buffer> {
+export async function upscaleForModel(buf: Buffer, roi: Roi, target: number, minSide = 0): Promise<Buffer> {
   const longest = Math.max(roi.width, roi.height);
-  if (longest >= target) return buf;
-  const k = target / longest;
+  const k = Math.max(target / longest, minSide / Math.min(roi.width, roi.height));
+  if (k <= 1) return buf;
   return sharp(buf)
     .resize(Math.round(roi.width * k), Math.round(roi.height * k), { fit: 'fill' })
     .png()
