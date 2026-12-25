@@ -28,7 +28,7 @@ const WELCOME_ROWS: { key: string; label: string }[] = [
 const KEY_WRAP: Record<string, string> = { FULLSCREEN: 'FULL-\nSCREEN', IMMERSIVE: 'IMMER-\nSIVE' };
 
 /** Wiersz wyboru: etykieta z lewej, wartość z prawej. Zaznaczony = tło phosphor + ciemny tekst (jak Settings). */
-function PickRow({ label, value, selected, onPress }: { label: string; value: string; selected: boolean; onPress: () => void }) {
+export function PickRow({ label, value, selected, onPress }: { label: string; value: string; selected: boolean; onPress: () => void }) {
   return (
     <Pressable
       onPress={onPress}

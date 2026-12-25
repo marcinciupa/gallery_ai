@@ -942,7 +942,7 @@ export function useGalleryScreen({ mode = 'GALLERY', onCycleMode, onOpenSettings
   const canFileOps = !DESIGN && !!media && !isTrashOpen && (viewerOpen || inFileGrid);
   const FILE_OPS = canFileOps ? (['MOVE TO', 'COPY TO'] as const) : ([] as const);
   const menuItems: readonly string[] = viewerOpen
-    ? [...FILE_OPS, ...MENU_ITEMS_VIEWER]
+    ? [...FILE_OPS, ...(editor.openReport ? ['REPORT AI IMAGE'] : []), ...MENU_ITEMS_VIEWER]
     // KOSZ ma własny, krótki zestaw: nie ma tu co sortować, filtrować ani przenosić — pliki czekają
     // wyłącznie na przywrócenie albo skasowanie (i tak znikną same po 30 dniach).
     : isTrashOpen
@@ -960,6 +960,7 @@ export function useGalleryScreen({ mode = 'GALLERY', onCycleMode, onOpenSettings
     setMenuOpen(false);
     if (item === 'SELECT') { enterSelect(viewerOpen ? undefined : selected); return; } // wejście w tryb zaznaczania (zaznacz bieżący)
     if (item === 'OPEN TRASH BIN') { const ti = folders.findIndex((f) => f.id === TRASH_ID); if (ti >= 0) { setFeedMode(false); setOpenFolder(ti); } else showMenuToast('TRASH EMPTY'); return; }
+    if (item === 'REPORT AI IMAGE') { editor.openReport?.(); return; } // panel otwiera się w podglądzie
     if (item === 'DELETE') { deleteCurrent(); return; }
     if (item === 'EMPTY TRASH') {
       const all = Object.keys(trashed);

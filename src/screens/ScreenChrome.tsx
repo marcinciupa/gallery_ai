@@ -120,24 +120,46 @@ function DeApiLabel({ ai }: { ai?: AiStatusView }) {
   );
 }
 
-/** Pasek statusu w szybie: deAPI z lewej, przełącznik trybu z prawej. */
+/** REPORT — zgłoszenie treści AI (wymóg Google Play). Obrys zamiast pełnego tła: to akcja, nie nazwa trybu. */
+function ReportButton({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={hapticPress}
+      onPressOut={hapticRelease}
+      hitSlop={{ top: 12, bottom: 12, left: 8, right: 4 }}
+      accessibilityRole="button"
+      accessibilityLabel="Report AI content"
+      style={{ paddingHorizontal: 7, paddingVertical: 1, borderRadius: 2, borderWidth: 1, borderColor: screen.olive.primary }}
+    >
+      <Text style={{ fontFamily: font.bodyLgBold.family, fontSize: font.bodyLgBold.size, color: screen.olive.primary, ...phosphorGlow }}>REPORT</Text>
+    </Pressable>
+  );
+}
+
+/** Pasek statusu w szybie: deAPI z lewej, przełącznik trybu z prawej (przed nim REPORT, gdy na ekranie jest treść AI). */
 export function ScreenTopBar({
   mode,
   label,
   onCycleMode,
   ai,
   labelActive = true,
+  onReport,
 }: {
   mode: Mode;
   label?: string;
   onCycleMode?: () => void;
   ai?: AiStatusView;
   labelActive?: boolean;
+  onReport?: () => void;
 }) {
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', alignSelf: 'stretch' }}>
       <DeApiLabel ai={ai} />
-      <ScreenLabel mode={mode} label={label} onPress={onCycleMode} active={labelActive} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {onReport ? <ReportButton onPress={onReport} /> : null}
+        <ScreenLabel mode={mode} label={label} onPress={onCycleMode} active={labelActive} />
+      </View>
     </View>
   );
 }

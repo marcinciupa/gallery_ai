@@ -15,6 +15,7 @@
  *   POST /api/v1/remove-background  multipart { image }                      → 200 { uri }   (dedykowany model, np. Ben2)
  *   POST /api/v1/image-erase        multipart { image, mask_paths? }         → 200 { uri } | { image_base64, mime }
  *   POST /api/v1/prompt-boost       json { prompt }                          → 200 { prompt }
+ *   POST /api/v1/reports            json | multipart { reason, image?, … }    → 200 { ok, id }   (zgłoszenie treści AI, patrz [[reports.ts]])
  *   Nagłówek X-App-Key (opcjonalny współdzielony sekret) — chroni przed zassaniem kredytów.
  *   POST /webhooks/deapi — odbiornik callbacków deAPI (POZA /api; autoryzacja podpisem HMAC, nie X-App-Key).
  *
@@ -39,12 +40,13 @@ import helmet from 'helmet';
 import multer from 'multer';
 import sharp from 'sharp';
 import { parseMaskPaths, rasterizeMask, maskBBox, maskComponents, expandRoi, coversWholeImage, type Roi, type MaskPaths } from './mask.js';
-import { BadRequest, ProxyError } from './errors.js';
+import { BadRequest, ProxyError, upstreamReply } from './errors.js';
 import {
   readImage, maskFromAlpha, softenMask, cropRegion, blankMaskedArea, cropMask,
   upscaleForModel, compositeThroughMask, passthroughJpeg,
   type Composed, type ImageFacts,
 } from './compose.js';
+import { createReportsRouter } from './reports.js';
 
 const {
   DEAPI_API_KEY,
@@ -60,6 +62,8 @@ const {
   ALLOWED_ORIGINS, //                      CORS: lista originów po przecinku (domyślnie porty Expo web)
   RATE_PER_MIN = '12', //                  ile żądań /api na minutę z jednego IP (każde = kredyty deAPI)
   MAX_CONCURRENT = '6', //                 ile żądań AI naraz w całym procesie (mały kontener Railway)
+  REPORTS_DIR = 'data/reports', //         katalog na zgłoszenia treści AI (na serwerze: wolumen)
+  REPORT_WEBHOOK_URL, //                   powiadomienia o zgłoszeniach (Slack/Discord/Telegram); pusty = tylko zapis i log
   PORT = '8787',
 } = process.env;
 
@@ -168,6 +172,9 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ZGŁOSZENIA TREŚCI AI — za sekretem apki, ale przed limitem AI: zgłoszenie nie kosztuje kredytów i ma własny limit.
+app.use('/api/v1/reports', createReportsRouter({ dir: REPORTS_DIR, webhookUrl: REPORT_WEBHOOK_URL }));
+
 // ─────────────────────────────────────────────────────────────────────────────
 // LIMITY — X-App-Key jedzie w bundlu apki (EXPO_PUBLIC_*), więc da się go wyciągnąć z APK. Bez limitów
 // wyciągnięty klucz = nieograniczone wydawanie kredytów deAPI. Dwa bezpieczniki, oba w pamięci procesu
@@ -207,7 +214,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.get('/health', (_req, res) =>
-  res.json({ ok: true, editModel: DEAPI_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true }));
+  res.json({ ok: true, editModel: DEAPI_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true, reports: true }));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // deAPI v2 — submit + oczekiwanie na wynik (webhook lub polling)
@@ -409,15 +416,8 @@ function sendUpstreamError(res: express.Response, e: unknown, where: string) {
   // Naruszona asercja wewnętrzna proxy — też nie jest winą deAPI. Szczegóły zostają w logu (wyżej).
   if (e instanceof ProxyError) return res.status(500).json({ error: 'image processing failed' });
 
-  // 422 = deAPI ODRZUCIŁO wejście (najczęściej rozdzielczość poza limitem modelu, np. bok < 256 lub skrajne
-  // proporcje panoramy). Błąd NIEPRZEJŚCIOWY — ponawianie nic nie da. Nie maskujemy go jako 502 „upstream
-  // failed" (co sugeruje przejściowy problem serwera); przekazujemy 422 z komunikatem, który apka pokaże
-  // użytkownikowi (EditorScreen renderuje `ERROR: <message>`), żeby wiedział, że to kwestia samego zdjęcia.
-  if (status === 422) {
-    return res.status(422).json({ error: 'AI could not process this photo (unsupported dimensions) — try a different one' });
-  }
-  const code = status === 504 ? 504 : 502;
-  res.status(code).json({ error: code === 504 ? `${where} timed out` : `${where} failed (upstream)` });
+  const reply = upstreamReply(status, String(err?.message ?? ''), where);
+  res.status(reply.code).json({ error: reply.error });
 }
 
 // EDYCJA PROMPTEM — obraz + instrukcja użytkownika (EN). Z `mask_paths` = INPAINTING (zmiana tylko

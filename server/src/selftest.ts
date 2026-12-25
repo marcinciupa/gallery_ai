@@ -12,6 +12,8 @@ import sharp from 'sharp';
 import { parseMaskPaths, rasterizeMask, maskBBox, maskComponents, expandRoi, coversWholeImage, DEFAULT_ROI, type MaskPaths } from './mask.js';
 import { softenMask, compositeThroughMask, maskFromAlpha, readImage as readImageFacts, fillHolesNearest, blankMaskedArea } from './compose.js';
 
+import { upstreamReply } from './errors.js';
+
 let failed = 0;
 function check(name: string, cond: boolean, detail = ''): void {
   if (cond) { console.log(`  ok   ${name}`); return; }
@@ -19,6 +21,16 @@ function check(name: string, cond: boolean, detail = ''): void {
   console.error(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
 }
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+
+// ── odpowiedź apce, gdy deAPI odrzuci zlecenie ──────────────────────────────────────────────────
+// deAPI zwraca 422 i dla złego zdjęcia, i dla pustego konta. Użytkownik nie może w tym drugim wypadku
+// czytać, że to wina jego zdjęcia (tak było 25.12.2026).
+console.log('upstreamReply');
+const noFunds = upstreamReply(422, 'submit edits 422: {"message":"Not enough balance.","code":"insufficient_balance"}', 'image-edits');
+check('puste konto → 503, bez zrzucania winy na zdjęcie', noFunds.code === 503 && !/photo|dimension|balance/i.test(noFunds.error), JSON.stringify(noFunds));
+check('złe wymiary → 422 z podpowiedzią', upstreamReply(422, 'submit edits 422: invalid image dimensions', 'x').code === 422);
+check('timeout → 504', upstreamReply(504, 'submit edits timeout', 'x').code === 504);
+check('inny błąd → 502', upstreamReply(500, 'boom', 'x').code === 502 && upstreamReply(undefined, 'boom', 'x').code === 502);
 
 // ── parser maski (wejście od klienta — musi odrzucać śmieci, nie wywracać serwera) ───────────────
 console.log('parseMaskPaths');

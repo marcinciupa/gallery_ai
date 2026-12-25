@@ -9,9 +9,9 @@ import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { ensureLocalFile, bakeOrientation } from './localFile';
 
-const BASE = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
+export const API_BASE = (process.env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
 const APP_KEY = process.env.EXPO_PUBLIC_APP_KEY;
-const appKeyHeader: Record<string, string> = APP_KEY ? { 'X-App-Key': APP_KEY } : {};
+export const appKeyHeader: Record<string, string> = APP_KEY ? { 'X-App-Key': APP_KEY } : {};
 
 // Cap dłuższego boku wysyłanego obrazu (px). deAPI odrzuca za dużą rozdzielczość (422 „invalid image dimensions"),
 // a zdjęcia z telefonu (3000–4000 px) daleko przekraczają limity modeli. Limity per model (bok):
@@ -51,7 +51,7 @@ function maskField(mask?: MaskPaths | null): Record<string, string> {
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /** Czy edycja AI woła realny backend (env ustawione), czy działa na stubie. */
-export const AI_STUB = !BASE;
+export const AI_STUB = !API_BASE;
 
 /**
  * Edytuje obraz promptem. `uri` = lokalny URI zdjęcia (asset/plik), `prompt` = instrukcja edycji,
@@ -141,7 +141,7 @@ export async function boostPrompt({ prompt }: { prompt: string }): Promise<Promp
   const ctrl = new AbortController();
   const timeout = setTimeout(() => ctrl.abort(), 30000);
   try {
-    const res = await fetch(`${BASE}/api/v1/prompt-boost`, {
+    const res = await fetch(`${API_BASE}/api/v1/prompt-boost`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...appKeyHeader },
       body: JSON.stringify({ prompt }),
@@ -161,7 +161,7 @@ export async function boostPrompt({ prompt }: { prompt: string }): Promise<Promp
 const TIMEOUT_MS = 90000; // generacja bywa wolna (~30 s) — hojny limit
 
 /** Odrzuca po `ms`, jeśli `p` nie zdąży (upload trwa dalej natywnie, ale UI dostaje czytelny TIMEOUT). */
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const t = setTimeout(() => reject(new ApiError(0, 'TIMEOUT — generation took too long')), ms);
     p.then(
@@ -201,7 +201,7 @@ async function postImage(
   // pusty obraz), a potem WYPALAMY orientację EXIF w piksele (+ ewentualny cap rozdzielczości) — backend
   // ignoruje EXIF, więc bez tego zwraca obrócony/odwrócony wynik (np. remove-background).
   const localUri = await bakeOrientation(await ensureLocalFile(uri), maxDim);
-  const url = `${BASE}${path}`;
+  const url = `${API_BASE}${path}`;
 
   // WEB: brak natywnego uploadAsync — użyj fetch+FormData (web to tylko podgląd UI, nie ścieżka produkcyjna AI).
   if (Platform.OS === 'web') return postImageWeb(url, path, localUri, fields);

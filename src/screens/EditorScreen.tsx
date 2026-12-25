@@ -20,10 +20,12 @@ import { VideoStage, type VideoStageHandle } from './VideoStage';
 import { formatDuration } from '../lib/duration';
 import { MagicEraseStage, MagicEraseHandle, MagicEraseState } from './MagicEraseStage';
 import { AiStage, AiStageHandle } from './AiStage';
+import { useReportPanel } from './ReportPanel';
 import { editImage, fillImage, boostPrompt, upscaleImage } from '../lib/deapi';
 import { saveImageToLibrary } from '../lib/saveImage';
 import { getProvenance, getFileBytes, isAiSource, type Provenance, type SourceType } from '../lib/imageMeta';
 import { ensureLocalFile, persistWorkFile } from '../lib/localFile';
+import { rememberAiResult, type ReportTarget } from '../lib/reportContent';
 
 const phosphorGlow = {
   textShadowColor: textShadow.phosphor.color,
@@ -383,7 +385,7 @@ export function useImageEditor({
   onRequestImmersive?: () => void; // press joysticka / pinch-out w viewerze → pełnoekranowy IMMERSIVE
   leftHanded?: boolean;  // klawiatura lustrzana (rezerwa — pasek menu jest wyśrodkowany)
   promptBooster?: boolean; // ustawienie EDIT/PROMPT BOOSTER — ulepsz prompt AI przed edycją
-}): { content: ReactNode; keyboard: KeyboardConfig; goBack: () => boolean; typing: boolean; info: ImageInfo } {
+}): { content: ReactNode; keyboard: KeyboardConfig; goBack: () => boolean; typing: boolean; info: ImageInfo; openReport?: () => void } {
   const [view, setView] = useState<EditView>('viewer');
   // menu EDIT (dolny dwupoziomowy pasek): otwarcie + fokus poziomu (main=zakładki, sub=funkcje AI) + indeksy.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -429,6 +431,15 @@ export function useImageEditor({
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // FILL — po kadrze z obrotem zostały puste obszary → propozycja wypełnienia AI
   const [fillOffer, setFillOffer] = useState(false);
+
+  // ZGŁOSZENIE TREŚCI AI (REPORT). Dostępne zawsze, gdy na ekranie jest obraz z ingerencją AI: świeży wynik
+  // edycji albo zdjęcie zapisane wcześniej po edycji AI (znacznik `ai` z aiTags). Zwykłych zdjęć nie dotyczy.
+  const report = useReportPanel();
+  const reportTarget = useMemo<ReportTarget | null>(() => {
+    if (workingUri) return aiTools.length ? { uri: workingUri, tool: aiTools.join(', '), prompt: aiPrompt, source: 'result' } : null;
+    return !isVideo && (source as any)?.ai ? { uri: (source as any)?.uri ?? null, tool: null, prompt: null, source: 'saved' } : null;
+  }, [workingUri, aiTools, aiPrompt, isVideo, source]);
+  useEffect(() => { if (reportTarget?.source === 'result') rememberAiResult(reportTarget); }, [reportTarget]);
 
   // zamknięcie podglądu → reset do stanu wyjściowego, żeby następne otwarcie zaczynało od VIEWER
   useEffect(() => {
@@ -610,6 +621,7 @@ export function useImageEditor({
 
   // back: (processing = blokada) → oferta fill → pisanie → menu → pod-widok → (false = zamknij podgląd)
   const goBack = (): boolean => {
+    if (report.goBack()) return true;
     if (processing || boosting || magic.processing) return true;   // w trakcie boostu/edycji/wypełniania/erase AI back nic nie robi (blokada)
     if (fillOffer) { setFillOffer(false); return true; }
     if (typing) { setTyping(false); return true; }
@@ -636,7 +648,13 @@ export function useImageEditor({
       : view === 'ai'
         // gdy booster aktywny → pasek zapowiada PROMPT BOOSTER WITH DEAPI (dwie linie obok ikony AI)
         ? { lines: promptBooster ? ['PROMPT BOOSTER', 'WITH DEAPI'] : ['AI IMAGE EDIT', 'WITH DEAPI'], pulse: false }
-        : undefined;
+        : reportTarget
+          ? { lines: ['AI-GENERATED', 'CONTENT'], pulse: false }
+          : undefined;
+  // REPORT tam, gdzie ogląda się gotowy obraz: podgląd i MAGIC ERASE po zastosowaniu (nie w trakcie pracy AI).
+  const openReport = reportTarget && !processing && !magic.processing && (view === 'viewer' || (view === 'magicErase' && magic.applied))
+    ? () => report.open(reportTarget)
+    : undefined;
 
   // KLAWIATURA per pod-widok/stan (Figma 402:5598). VIEWER (menu zamknięte): EDIT · INFO · joy · MENU · BACK;
   // menu otwarte: CLOSE EDIT · INFO · joy(nawigacja) · MENU · BACK. Sloty metalowe (2/4) renderowane jak „screen".
@@ -812,12 +830,14 @@ export function useImageEditor({
     }
   }
 
+  if (report.isOpen) keyboard = report.keyboard; // panel zgłoszenia przejmuje klawisze, stan edytora czeka pod spodem
+
   const content = (
     <>
-      <ScreenTopBar mode="VIEWER" label={label} onCycleMode={view === 'viewer' && !menuOpen ? onCycleMode : undefined} ai={ai} labelActive />
+      <ScreenTopBar mode="VIEWER" label={label} onCycleMode={view === 'viewer' && !menuOpen && !report.isOpen ? onCycleMode : undefined} ai={ai} labelActive onReport={report.isOpen ? undefined : openReport} />
       <View style={{ flex: 1, alignSelf: 'stretch', gap: 16 }}>
         {/* warstwa przygaszana; nakładka jest JEJ RODZEŃSTWEM, więc dialog nie gaśnie razem z treścią */}
-        <View style={{ flex: 1, alignSelf: 'stretch', gap: 16, opacity: dimmed ? 0.25 : 1 }}>
+        <View style={{ flex: 1, alignSelf: 'stretch', gap: 16, opacity: dimmed || report.isOpen ? 0.25 : 1 }}>
         {/* content_area: obraz/pod-widok (zajmuje resztę wysokości), a pod nim — dolne menu EDIT */}
         <View style={{ flex: 1, alignSelf: 'stretch' }}>
           {view === 'viewer' && isVideo ? (
@@ -914,10 +934,11 @@ export function useImageEditor({
         ) : null}
         </View>
         {overlay}
+        {report.panel}
       </View>
     </>
   );
 
   const info: ImageInfo = { open: infoOpen, setOpen: setInfoOpen, dims, fileSize, format: formatLabel((source as any)?.filename, !!(source as any)?.raw), filename: (source as any)?.filename ?? null, aiTools, aiPrompt, aiUpscale, prov, place, duration: (source as any)?.duration ?? null };
-  return { content, keyboard, goBack, typing, info };
+  return { content, keyboard, goBack, typing, info, openReport };
 }

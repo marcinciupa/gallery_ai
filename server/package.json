@@ -8,7 +8,7 @@
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx src/selftest.ts",
+    "test": "tsx src/selftest.ts && tsx src/reports.selftest.ts",
     "e2e": "tsx src/e2e.ts"
   },
   "dependencies": {

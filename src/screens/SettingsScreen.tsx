@@ -21,11 +21,13 @@ import {
   NativeSyntheticEvent,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { color, font, screen, textShadow, ThemeName } from '../theme/tokens';
+import { color, dims, font, screen, textShadow, ThemeName } from '../theme/tokens';
 import type { KeyboardConfig } from '../components/chrome/Keyboard';
 import { ScreenTopBar, Mode, DisplayMode } from './ScreenChrome';
 import { Diag } from '../lib/diag';
 import { APP_VERSION } from '../version';
+import { useReportPanel } from './ReportPanel';
+import { lastAiResult } from '../lib/reportContent';
 
 const SETTINGS_KEY = 'galleryai.settings.v1'; // trwałość ustawień (AsyncStorage; web=localStorage)
 
@@ -131,6 +133,8 @@ function FolderFilterRow({ name, member, selected, onPress, onToggle, innerRef }
 type Item = { label: string; options: string[]; value: number; locked?: boolean; action?: boolean };
 type SectionData = { header: string; items: Item[] };
 
+const REPORT_ROW = 'REPORT AI CONTENT';
+
 /** Stan początkowy ustawień. Placeholdery usunięte — sekcja DIAG (tymczasowa) wypełnia listę do testów. */
 const INITIAL_SECTIONS: SectionData[] = [
   {
@@ -161,6 +165,13 @@ const INITIAL_SECTIONS: SectionData[] = [
     items: [
       // prompt booster: przed edycją AI ulepszamy prompt użytkownika (stub)
       { label: 'PROMPT BOOSTER', options: ['INACTIVE', 'ACTIVE'], value: 0 },
+    ],
+  },
+  {
+    header: 'AI CONTENT',
+    items: [
+      // zgłaszanie treści AI (wymóg Google Play) — zawsze widoczne, także zanim powstanie pierwszy wynik AI
+      { label: REPORT_ROW, options: ['OPEN'], value: 0, action: true },
     ],
   },
   {
@@ -341,7 +352,13 @@ export function useSettingsScreen({
     });
   // Edytor filtra biblioteki (INCLUDED/EXCLUDED) — działa na REALnych folderach (prop `folders`).
   const openSub = (v: 'INCLUDED' | 'EXCLUDED' | 'HIDDEN' | 'MOMENTS') => { setLibSel(0); setView(v); };
-  const goBack = () => { if (view !== 'MAIN') { setView('MAIN'); return true; } return false; };
+  const report = useReportPanel();
+  // wiersz-akcja: REPORT otwiera panel zgłoszenia (z ostatnim wynikiem AI, jeśli był), reszta — edytory folderów
+  const runAction = (label: string) => {
+    if (label === REPORT_ROW) report.open({ ...(lastAiResult() ?? { uri: null, tool: null, prompt: null }), source: 'settings' });
+    else openSub(subFor(label));
+  };
+  const goBack = () => { if (report.goBack()) return true; if (view !== 'MAIN') { setView('MAIN'); return true; } return false; };
   const isInc = view === 'INCLUDED';
   const subSet = view === 'INCLUDED' ? included : view === 'HIDDEN' ? hidden : view === 'MOMENTS' ? moments : excluded;   // aktualny zbiór (id folderów)
   const subToggle = view === 'INCLUDED' ? onToggleIncluded : view === 'HIDDEN' ? onToggleHidden : view === 'MOMENTS' ? onToggleMoments : onToggleExcluded;
@@ -351,7 +368,7 @@ export function useSettingsScreen({
 
   const changeBy = (dir: -1 | 1) => {
     const it = flatItems[selected];
-    if (it?.action) { openSub(subFor(it.label)); return; }
+    if (it?.action) { runAction(it.label); return; }
     changeAt(selected, dir);
   };
   const setFullscreen = (on: boolean) =>
@@ -374,7 +391,7 @@ export function useSettingsScreen({
   const tapRow = (idx: number) => {
     setSelected(idx);
     const it = flatItems[idx];
-    if (it?.action) { openSub(subFor(it.label)); return; }
+    if (it?.action) { runAction(it.label); return; }
     changeAt(idx, 1);
   };
 
@@ -542,8 +559,15 @@ export function useSettingsScreen({
 
   const isSub = view !== 'MAIN';
   return {
-    content: isSub ? subContent : content,
-    keyboard: isSub ? subKeyboard : keyboard,
+    // stała struktura (treść + ewentualny panel) — inaczej otwarcie REPORT przemontowałoby listę i zgubiło przewinięcie
+    content: (
+      <>
+        <View style={{ flex: 1, alignSelf: 'stretch', gap: dims.screenGap, opacity: report.isOpen ? 0.25 : 1 }}>{isSub ? subContent : content}</View>
+        {/* slot ekranu nie ma marginesów dla nakładek — te same 16 px co w dialogu powitalnym */}
+        {report.isOpen ? <View style={{ position: 'absolute', top: 0, left: dims.screenPadding, right: dims.screenPadding, bottom: 0 }}>{report.panel}</View> : null}
+      </>
+    ),
+    keyboard: report.isOpen ? report.keyboard : isSub ? subKeyboard : keyboard,
     goBack,
     fullscreen,
     setFullscreen,
