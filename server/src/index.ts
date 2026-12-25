@@ -40,7 +40,7 @@ import helmet from 'helmet';
 import multer from 'multer';
 import sharp from 'sharp';
 import { parseMaskPaths, rasterizeMask, maskBBox, maskComponents, expandRoi, coversWholeImage, type Roi, type MaskPaths } from './mask.js';
-import { BadRequest, ProxyError } from './errors.js';
+import { BadRequest, ProxyError, upstreamReply } from './errors.js';
 import {
   readImage, maskFromAlpha, softenMask, cropRegion, blankMaskedArea, cropMask,
   upscaleForModel, compositeThroughMask, passthroughJpeg,
@@ -364,15 +364,8 @@ function sendUpstreamError(res: express.Response, e: unknown, where: string) {
   // Naruszona asercja wewnętrzna proxy — też nie jest winą deAPI. Szczegóły zostają w logu (wyżej).
   if (e instanceof ProxyError) return res.status(500).json({ error: 'image processing failed' });
 
-  // 422 = deAPI ODRZUCIŁO wejście (najczęściej rozdzielczość poza limitem modelu, np. bok < 256 lub skrajne
-  // proporcje panoramy). Błąd NIEPRZEJŚCIOWY — ponawianie nic nie da. Nie maskujemy go jako 502 „upstream
-  // failed" (co sugeruje przejściowy problem serwera); przekazujemy 422 z komunikatem, który apka pokaże
-  // użytkownikowi (EditorScreen renderuje `ERROR: <message>`), żeby wiedział, że to kwestia samego zdjęcia.
-  if (status === 422) {
-    return res.status(422).json({ error: 'AI could not process this photo (unsupported dimensions) — try a different one' });
-  }
-  const code = status === 504 ? 504 : 502;
-  res.status(code).json({ error: code === 504 ? `${where} timed out` : `${where} failed (upstream)` });
+  const reply = upstreamReply(status, String(err?.message ?? ''), where);
+  res.status(reply.code).json({ error: reply.error });
 }
 
 // EDYCJA PROMPTEM — obraz + instrukcja użytkownika (EN). Z `mask_paths` = INPAINTING (zmiana tylko
