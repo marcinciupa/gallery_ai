@@ -3,6 +3,22 @@
 Google Play limit: **500 characters per language**. Paste the block below into
 Play Console → testing track → "What's new in this release" (en-US).
 
+## 0.9696 (versionCode 9696) — Play block
+
+```
+You can now report AI content without leaving the app. Open an AI result and tap REPORT, or go to Settings → REPORT AI CONTENT. Pick a reason, choose whether to include the image, and send it to us for review.
+```
+
+## 0.9696 — full changelog
+
+**New**
+
+- **REPORT for AI content** (required by Google Play's AI-Generated Content policy; 0.9695 was flagged on
+  24 December 2026 for not having it). Three ways in: the REPORT button above every AI image (fresh result or
+  a photo saved after an AI edit), MENU → REPORT AI IMAGE in the viewer, and Settings → REPORT AI CONTENT.
+  Six reasons, an optional copy of the image, and a line saying exactly what is sent. Works without leaving the app.
+- Backend: `POST /api/v1/reports` (see `server/README.md`). **Deploy the backend before publishing the app.**
+
 ## 0.969 (versionCode 9690) — Play block
 
 > Covers 0.968 (video) and 0.969 (permission removal). Under the 500-character limit.

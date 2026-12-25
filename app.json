@@ -2,7 +2,7 @@
   "expo": {
     "name": "Gallery+",
     "slug": "gallery-ai",
-    "version": "0.9695",
+    "version": "0.9696",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.glue010.galleryai",
-      "versionCode": 9695,
+      "versionCode": 9696,
       "blockedPermissions": [
         "android.permission.ACTIVITY_RECOGNITION"
       ],

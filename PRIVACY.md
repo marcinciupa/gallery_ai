@@ -1,13 +1,13 @@
 # Gallery_AI — Privacy Policy
 
-_Last updated: 11 July 2026_
+_Last updated: 25 December 2026_
 
 This policy explains what data the Gallery_AI app ("the app", "we") handles and why. It applies wherever the app is used.
 
 ## The short version
 - No account, no sign-up.
 - No tracking, no analytics, no ads — we don't build a profile of you.
-- Your photos stay on your device — except a photo you deliberately choose to edit with AI, which is sent for processing.
+- Your photos stay on your device — except a photo you deliberately choose to edit with AI, which is sent for processing, or an AI image you choose to report to us.
 - We don't sell or share your data.
 
 ## Photos & media
@@ -17,6 +17,9 @@ The app asks for permission to access the photos on your device so it can show t
 When you choose an AI feature — editing a photo from a text prompt, or generative fill — the image you selected and the text you typed are sent over a secure connection to a third-party AI image-processing service that generates the edited result and returns it to the app.
 
 That image and prompt are used only to produce your result; they are not used to identify you or to train models on your behalf. We do not keep a permanent copy of your photos on our servers — images are processed transiently and results are available only for a short time. Please avoid submitting images that contain sensitive personal information.
+
+## Reporting AI content
+If you report an AI image, we receive the reason you pick, the AI tool and prompt used, the app version and, unless you turn it off, a reduced copy of that image without its location or camera data. We use it only to review the report and to block similar content. Reports are not linked to your name or IP address and are deleted after 60 days.
 
 ## What we don't collect
 We do not collect your name, email address, location, contacts, or advertising identifiers. The app contains no advertising or analytics SDKs, and we do not sell, rent, or share your personal data with anyone.

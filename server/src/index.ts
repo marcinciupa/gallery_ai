@@ -15,6 +15,7 @@
  *   POST /api/v1/remove-background  multipart { image }                      → 200 { uri }   (dedykowany model, np. Ben2)
  *   POST /api/v1/image-erase        multipart { image, mask_paths? }         → 200 { uri } | { image_base64, mime }
  *   POST /api/v1/prompt-boost       json { prompt }                          → 200 { prompt }
+ *   POST /api/v1/reports            json | multipart { reason, image?, … }    → 200 { ok, id }   (zgłoszenie treści AI, patrz [[reports.ts]])
  *   Nagłówek X-App-Key (opcjonalny współdzielony sekret) — chroni przed zassaniem kredytów.
  *   POST /webhooks/deapi — odbiornik callbacków deAPI (POZA /api; autoryzacja podpisem HMAC, nie X-App-Key).
  *
@@ -45,6 +46,7 @@ import {
   upscaleForModel, compositeThroughMask, passthroughJpeg,
   type Composed, type ImageFacts,
 } from './compose.js';
+import { createReportsRouter } from './reports.js';
 
 const {
   DEAPI_API_KEY,
@@ -58,6 +60,8 @@ const {
   RAILWAY_PUBLIC_DOMAIN,
   APP_KEY, //                              współdzielony sekret apka↔proxy (jeśli pusty → brak kontroli, tylko DEV)
   ALLOWED_ORIGINS, //                      CORS: lista originów po przecinku (domyślnie porty Expo web)
+  REPORTS_DIR = 'data/reports', //         katalog na zgłoszenia treści AI (na serwerze: wolumen)
+  REPORT_WEBHOOK_URL, //                   powiadomienia o zgłoszeniach (Slack/Discord/Telegram); pusty = tylko zapis i log
   PORT = '8787',
 } = process.env;
 
@@ -159,8 +163,11 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
+// ZGŁOSZENIA TREŚCI AI — za sekretem apki, ale przed trasami AI: zgłoszenie nie kosztuje kredytów i ma własny limit.
+app.use('/api/v1/reports', createReportsRouter({ dir: REPORTS_DIR, webhookUrl: REPORT_WEBHOOK_URL }));
+
 app.get('/health', (_req, res) =>
-  res.json({ ok: true, editModel: DEAPI_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true }));
+  res.json({ ok: true, editModel: DEAPI_MODEL, bgModel: DEAPI_BG_MODEL, upscaleModel: DEAPI_UPSCALE_MODEL, steps: EDIT_STEPS, webhooks: WEBHOOKS_ON, masking: true, reports: true }));
 
 // ─────────────────────────────────────────────────────────────────────────────
 // deAPI v2 — submit + oczekiwanie na wynik (webhook lub polling)

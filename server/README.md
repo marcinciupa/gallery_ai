@@ -23,6 +23,7 @@ czasu wyniku, więc kontrakt HTTP apki się nie zmienia (bez przebudowy AAB przy
 | `POST` | `/api/v1/upscale` | multipart `image` | `{ uri }` (dedykowany model, np. RealESRGAN_x4) |
 | `POST` | `/api/v1/image-erase` | multipart `image` | `{ uri }` |
 | `POST` | `/api/v1/prompt-boost` | json `{ prompt }` | `{ prompt }` (passthrough) |
+| `POST` | `/api/v1/reports` | json lub multipart `reason`, `image?`, `tool?`, `prompt?`, `source?`, `app_version?` | `{ ok, id }` (zgłoszenie treści AI) |
 | `POST` | `/webhooks/deapi` | raw JSON od deAPI | `{ ok }` (autoryzacja podpisem HMAC, **nie** X-App-Key) |
 
 Każdy `/api/*` wymaga nagłówka `X-App-Key` równego `APP_KEY` (jeśli ustawiony). `/webhooks/deapi` jest poza
@@ -62,9 +63,23 @@ curl -X POST http://localhost:8787/api/v1/remove-background \
 | `PUBLIC_URL` | z `RAILWAY_PUBLIC_DOMAIN` | publiczny URL proxy do `webhook_url`. Na Railway wykrywany automatycznie. |
 | `APP_KEY` | — | współdzielony sekret apka↔proxy |
 | `ALLOWED_ORIGINS` | porty Expo web | CORS (po przecinku); natywne żądania i tak przechodzą |
+| `REPORTS_DIR` | `data/reports` | katalog na zgłoszenia treści AI (na serwerze: wolumen) |
+| `REPORT_WEBHOOK_URL` | — | powiadomienie o każdym zgłoszeniu (Slack/Discord/Telegram). Pusty = tylko zapis i log |
 | `PORT` | `8787` | Railway wstrzykuje własny `PORT` |
 
 Zmiana modelu/kroków = **tu**, bez przebudowy APK.
+
+## Zgłoszenia treści AI
+
+Google Play wymaga, żeby treść wygenerowaną przez AI dało się zgłosić bez wychodzenia z apki. Przycisk
+**REPORT** (wynik AI, MENU podglądu, SETTINGS) woła `POST /api/v1/reports`.
+
+- Każde zgłoszenie = `REPORTS_DIR/<numer>.json` (powód, narzędzie, prompt, wersja apki) + `<numer>.jpg`,
+  jeśli użytkownik dołączył obraz. Bez adresu IP; obraz zmniejszony do 1280 px i bez EXIF.
+- Pliki starsze niż 60 dni kasują się same (deklaracja Data safety w Play: dane usuwane automatycznie).
+- Limit: 10 zgłoszeń na godzinę z jednego adresu, 50 powiadomień na dobę, 1000 obrazów naraz.
+- Podgląd: `cat REPORTS_DIR/*.json`. Prompt i obraz celowo nie trafiają do kanału powiadomień (sam numer, powód i narzędzie).
+- Zgłoszenia trzeba przeglądać i na ich podstawie blokować prompty. Tego też wymaga polityka Google.
 
 ## Deploy na Railway
 

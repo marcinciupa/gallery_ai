@@ -90,6 +90,12 @@ Realny skeuomorfizm (tekstura, haptyka, tilt) tylko natywnie (Expo Go / dev buil
   (`eas env:create --environment production --name EXPO_PUBLIC_API_URL --value <URL> --visibility plaintext`, tak samo
   `EXPO_PUBLIC_APP_KEY`). Ustawione 2026-07-13. NIE wpisywać ich do `eas.json` (repo jest publiczne). Lokalny `.env`
   zostaje do dev (Expo Go / web).
+- **⛔ ZGŁASZANIE TREŚCI AI (REPORT, 0.9696) — nie usuwać i nie zamieniać na mail/stronę.** Google Play wymaga,
+  żeby treść AI dało się zgłosić BEZ wychodzenia z apki (polityka „AI-Generated Content"; naruszenie w 9695 z terminem
+  30.12.2026). Trzy wejścia, bo osoba sprawdzająca szukała w każdym: REPORT na pasku nad obrazem AI, MENU podglądu,
+  SETTINGS → AI CONTENT. Panel: `src/screens/ReportPanel.tsx`, wysyłka: `src/lib/reportContent.ts`, serwer:
+  `server/src/reports.ts` (katalog `REPORTS_DIR`, 60 dni, opis w `server/README.md`). Nowa funkcja AI = jej wynik
+  też musi ustawiać `aiTools` w EditorScreen, inaczej REPORT się przy nim nie pokaże. **Backend wdrożyć PRZED apką.**
 - **⛔ NIGDY nie dodawać `MANAGE_EXTERNAL_STORAGE` („dostęp do wszystkich plików") — usunięte w 0.969.**
   Google Play odrzuciło je DWA RAZY (2026-09-02) z dwóch tytułów naraz: (1) galeria nie jest na liście
   dozwolonych zastosowań (menedżer plików, backup, antywirus, zarządzanie dokumentami, wyszukiwanie plików,

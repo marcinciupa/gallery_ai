@@ -3,5 +3,8 @@ node_modules/
 .env*.local
 dist/
 
+# zgłoszenia treści AI (lokalne testy)
+data/
+
 # wyniki testu e2e (obrazy do obejrzenia)
 .e2e/
